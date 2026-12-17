@@ -1,5 +1,20 @@
 # Mochi-MQTT Server
 
+> **About this fork.** OrcaSlicer keeps this fork for fixes that upstream has not released yet.
+> The `orcaslicer` branch and its `v2.7.10-orca.N` tags are upstream v2.7.9 plus these open
+> upstream pull requests:
+>
+> - [#561](https://github.com/mochi-mqtt/server/pull/561): `Server.Close` no longer deadlocks when
+>   a client connects or disconnects at the same moment.
+> - [#520](https://github.com/mochi-mqtt/server/pull/520): a client with QoS 1 or 2 messages in
+>   flight no longer deadlocks against a publish to it.
+> - [#551](https://github.com/mochi-mqtt/server/pull/551): `Server.Close` no longer panics or hangs
+>   when a client connects while it closes, or when a connection never sends CONNECT.
+>
+> Use it in place of upstream with
+> `replace github.com/mochi-mqtt/server/v2 => github.com/OrcaSlicer/mochi-mqtt-server/v2 v2.7.10-orca.1`.
+> Once upstream releases these fixes, use upstream again.
+
 <p align="center">
     
 ![build status](https://github.com/mochi-mqtt/server/actions/workflows/build.yml/badge.svg) 
