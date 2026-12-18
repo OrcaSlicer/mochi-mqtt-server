@@ -1,8 +1,8 @@
 # Mochi-MQTT Server
 
 > **About this fork.** OrcaSlicer keeps this fork for fixes that upstream has not released yet.
-> The `orcaslicer` branch and its `v2.7.10-orca.N` tags are upstream v2.7.9 plus these open
-> upstream pull requests:
+> The `orcaslicer` branch and its `v2.7.10-orca.N` tags are upstream v2.7.9 plus these upstream
+> pull requests, none of them in an upstream release:
 >
 > - [#561](https://github.com/mochi-mqtt/server/pull/561): `Server.Close` no longer deadlocks when
 >   a client connects or disconnects at the same moment.
@@ -12,12 +12,27 @@
 >   when a client connects while it closes, or when a connection never sends CONNECT.
 > - [#563](https://github.com/mochi-mqtt/server/pull/563): a client that connects again at once
 >   under its own client id no longer stops receiving messages.
+> - [#536](https://github.com/mochi-mqtt/server/pull/536): an MQTT 3.1.1 client whose session is
+>   taken over, or that `Server.Close` ends, is closed without a DISCONNECT, which MQTT 3.1.1 does
+>   not have in that direction. One that no longer reads used to hold up the new connection's
+>   CONNACK, and `Server.Close`, until its keep-alive ran out.
+> - From [#543](https://github.com/mochi-mqtt/server/pull/543), the 2.8.0 release branch, commit
+>   [3b7c3e6](https://github.com/mochi-mqtt/server/commit/3b7c3e698b46d38ab8e91d35f94c662047382d81)
+>   in part: `PassiveClientDisconnect` no longer leaves an MQTT 3.1.1 client connected that the
+>   server disconnects.
 >
-> On top of #563 it has one fix of its own: an UNSUBSCRIBE or SUBSCRIBE that the old connection is
-> still processing while the new one takes over no longer changes the new one's subscriptions.
+> On top of these it has fixes of its own:
+>
+> - An UNSUBSCRIBE or SUBSCRIBE that the old connection is still processing while the new one takes
+>   over no longer changes the new one's subscriptions.
+> - An MQTT 5 client, which still gets the DISCONNECT, is closed if it has not taken it within 1 s.
+> - A publish at QoS 1 or 2 no longer waits for a client that no longer reads, which held up the
+>   publisher, and with it every other subscriber, until that client's keep-alive ran out.
+>   [#531](https://github.com/mochi-mqtt/server/pull/531) describes the same problem and proposes a
+>   time limit on every write to a client instead.
 >
 > Use it in place of upstream with
-> `replace github.com/mochi-mqtt/server/v2 => github.com/OrcaSlicer/mochi-mqtt-server/v2 v2.7.10-orca.2`.
+> `replace github.com/mochi-mqtt/server/v2 => github.com/OrcaSlicer/mochi-mqtt-server/v2 v2.7.10-orca.3`.
 > Once upstream releases these fixes, use upstream again.
 
 <p align="center">
