@@ -10,9 +10,11 @@
 >   flight no longer deadlocks against a publish to it.
 > - [#551](https://github.com/mochi-mqtt/server/pull/551): `Server.Close` no longer panics or hangs
 >   when a client connects while it closes, or when a connection never sends CONNECT.
+> - [#563](https://github.com/mochi-mqtt/server/pull/563): a client that connects again at once
+>   under its own client id no longer stops receiving messages.
 >
 > Use it in place of upstream with
-> `replace github.com/mochi-mqtt/server/v2 => github.com/OrcaSlicer/mochi-mqtt-server/v2 v2.7.10-orca.1`.
+> `replace github.com/mochi-mqtt/server/v2 => github.com/OrcaSlicer/mochi-mqtt-server/v2 v2.7.10-orca.2`.
 > Once upstream releases these fixes, use upstream again.
 
 <p align="center">
