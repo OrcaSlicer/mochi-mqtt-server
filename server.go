@@ -1601,7 +1601,8 @@ func (s *Server) processDisconnect(cl *Client, pk packets.Packet) error {
 	return nil
 }
 
-// DisconnectClient sends a Disconnect packet to a client and then closes the client connection.
+// DisconnectClient closes the connection of a client, after sending a v5 client a Disconnect packet, which it has
+// disconnectWriteTimeout to take.
 func (s *Server) DisconnectClient(cl *Client, code packets.Code) error {
 	out := packets.Packet{
 		FixedHeader: packets.FixedHeader{

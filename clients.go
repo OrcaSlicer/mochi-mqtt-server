@@ -152,6 +152,7 @@ type ClientState struct {
 	endOnce         sync.Once            // only end once
 	isTakenOver     atomic.Bool          // used to identify orphaned clients
 	packetID        uint32               // the current highest packetID
+	packetIDLock    sync.Mutex           // one NextPacketID at a time
 	open            context.Context      // indicate that the client is open for packet exchange
 	cancelOpen      context.CancelFunc   // cancel function for open context
 	outboundQty     int32                // number of messages currently in the outbound queue
@@ -276,9 +277,12 @@ func (cl *Client) refreshDeadline(keepalive uint16) {
 // NextPacketID returns the next available (unused) packet id for the client.
 // If no unused packet ids are available, an error is returned and the client
 // should be disconnected.
+//
+// It does not take the client's lock, which a write to a client that no longer
+// reads holds until the connection ends: whoever publishes to it would wait.
 func (cl *Client) NextPacketID() (i uint32, err error) {
-	cl.Lock()
-	defer cl.Unlock()
+	cl.State.packetIDLock.Lock()
+	defer cl.State.packetIDLock.Unlock()
 
 	i = atomic.LoadUint32(&cl.State.packetID)
 	started := i

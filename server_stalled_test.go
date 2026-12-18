@@ -10,11 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// disconnectStalled disconnects a client of the given protocol version that
-// has stopped reading, and returns the client and how long that took. Nothing
-// reads the other end of its pipe, so a publish to it is already stuck in its
-// write and holds the client's lock.
-func disconnectStalled(t *testing.T, s *Server, version byte) (*Client, time.Duration) {
+// newStalledClient returns a client of the given protocol version that has
+// stopped reading. Nothing reads the other end of its pipe, so a publish to it
+// is already stuck in its write and holds the client's lock.
+func newStalledClient(t *testing.T, version byte) *Client {
 	t.Helper()
 	cl, r, _ := newTestClient()
 	t.Cleanup(func() { _ = r.Close() })
@@ -29,31 +28,39 @@ func disconnectStalled(t *testing.T, s *Server, version byte) (*Client, time.Dur
 		}
 		return true
 	}, time.Second, time.Millisecond, "the publish is not stuck in its write")
+	return cl
+}
 
+// tookWithoutHanging returns how long fn took, and fails the test if it has
+// not returned after 10 s.
+func tookWithoutHanging(t *testing.T, fn func()) time.Duration {
+	t.Helper()
 	start := time.Now()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = s.DisconnectClient(cl, packets.ErrSessionTakenOver)
+		fn()
 	}()
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
-		t.Fatal("DisconnectClient still waits for a client that does not read")
+		t.Fatal("still waiting for a client that does not read")
 	}
-	return cl, time.Since(start)
+	return time.Since(start)
 }
 
 // A client that no longer reads does not hold whoever disconnects it: a
 // takeover answers the new connection only after it, and Close waits for it.
 func TestDisconnectClientThatDoesNotRead(t *testing.T) {
 	t.Run("v3 is closed at once", func(t *testing.T) {
-		cl, took := disconnectStalled(t, newServer(), 4)
+		s, cl := newServer(), newStalledClient(t, 4)
+		took := tookWithoutHanging(t, func() { _ = s.DisconnectClient(cl, packets.ErrSessionTakenOver) })
 		require.True(t, cl.Closed())
 		require.Less(t, took, disconnectWriteTimeout/2)
 	})
 	t.Run("v5 has a moment to take the packet", func(t *testing.T) {
-		cl, took := disconnectStalled(t, newServer(), 5)
+		s, cl := newServer(), newStalledClient(t, 5)
+		took := tookWithoutHanging(t, func() { _ = s.DisconnectClient(cl, packets.ErrSessionTakenOver) })
 		require.True(t, cl.Closed())
 		require.ErrorIs(t, cl.StopCause(), packets.ErrSessionTakenOver)
 		require.GreaterOrEqual(t, took, disconnectWriteTimeout)
@@ -70,4 +77,17 @@ func TestDisconnectClientPassiveClosesV3(t *testing.T) {
 	cl.Properties.ProtocolVersion = 4
 	require.ErrorIs(t, s.DisconnectClient(cl, packets.ErrSessionTakenOver), packets.ErrSessionTakenOver)
 	require.True(t, cl.Closed())
+}
+
+// A publish at QoS 1 or 2 needs a packet id of each subscriber. One that no
+// longer reads does not hold the publisher, nor the other subscribers with it.
+func TestPublishToClientThatDoesNotRead(t *testing.T) {
+	s, cl := newServer(), newStalledClient(t, 4)
+	pk := *packets.TPacketData[packets.Publish].Get(packets.TPublishQos1).Packet
+	var err error
+	tookWithoutHanging(t, func() {
+		_, err = s.publishToClient(cl, packets.Subscription{Filter: pk.TopicName, Qos: 1}, pk)
+	})
+	require.NoError(t, err)
+	require.False(t, cl.Closed())
 }
