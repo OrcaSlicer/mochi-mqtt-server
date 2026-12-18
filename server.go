@@ -36,6 +36,9 @@ const (
 	InlineClientId                = "inline"
 )
 
+// disconnectWriteTimeout is how long a v5 client has to take the Disconnect packet before it is closed without it.
+const disconnectWriteTimeout = time.Second
+
 var (
 	// Deprecated: Use NewDefaultServerCapabilities to avoid data race issue.
 	DefaultServerCapabilities = NewDefaultServerCapabilities()
@@ -1617,13 +1620,23 @@ func (s *Server) DisconnectClient(cl *Client, code packets.Code) error {
 	// closed without one rather than being sent a packet type its own
 	// specification does not define in that direction.
 	//
+	// A v5 client that no longer reads would hold the write, or the lock of one already stuck,
+	// until its keepalive runs out, and with it a takeover's CONNACK or Close. Closing the
+	// connection ends both; a write deadline would not do, as the read loop resets it.
+	//
 	// We already have a code we are using to disconnect the client, so we are not
 	// interested if the write packet fails due to a closed connection (as we are closing it).
 	var err error
-	if cl.Properties.ProtocolVersion >= 5 {
+	told := cl.Properties.ProtocolVersion >= 5
+	if told {
+		expired := time.AfterFunc(disconnectWriteTimeout, func() { cl.Stop(code) })
 		err = cl.WritePacket(out)
+		expired.Stop()
 	}
-	if !s.Options.Capabilities.Compatibilities.PassiveClientDisconnect {
+
+	// PassiveClientDisconnect leaves the close to a client that was told to disconnect. A v3
+	// client was told nothing, so it is always closed here.
+	if !told || !s.Options.Capabilities.Compatibilities.PassiveClientDisconnect {
 		cl.Stop(code)
 		if code.Code >= packets.ErrUnspecifiedError.Code {
 			return code
