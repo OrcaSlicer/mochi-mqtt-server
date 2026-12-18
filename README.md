@@ -13,6 +13,9 @@
 > - [#563](https://github.com/mochi-mqtt/server/pull/563): a client that connects again at once
 >   under its own client id no longer stops receiving messages.
 >
+> On top of #563 it has one fix of its own: an UNSUBSCRIBE or SUBSCRIBE that the old connection is
+> still processing while the new one takes over no longer changes the new one's subscriptions.
+>
 > Use it in place of upstream with
 > `replace github.com/mochi-mqtt/server/v2 => github.com/OrcaSlicer/mochi-mqtt-server/v2 v2.7.10-orca.2`.
 > Once upstream releases these fixes, use upstream again.
