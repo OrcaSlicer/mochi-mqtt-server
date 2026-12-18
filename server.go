@@ -167,7 +167,8 @@ type Server struct {
 // sessionLocks serialises the changes to one client id's entry in Clients: a session taken over and the new
 // connection added, a session expired or dropped and its entry removed. Without it, a removal that checked the
 // session was not taken over could run after a takeover and remove the connection that took it. The locks are
-// striped by client id, so takeovers of different clients do not wait on each other.
+// striped by client id, so takeovers of different clients do not wait on each other. A SUBSCRIBE or UNSUBSCRIBE
+// holds the lock too while it changes Topics, so a hook that runs under the lock must not inject one.
 type sessionLocks [64]sync.Mutex
 
 func (l *sessionLocks) lock(id string) func() {
@@ -1431,11 +1432,18 @@ func (s *Server) processSubscribe(cl *Client, pk packets.Packet) error {
 				reasonCodes[i] = packets.ErrUnspecifiedError.Code
 			}
 		} else {
+			// Under the session lock, the session cannot change hands between the check and the change to Topics.
+			unlock := s.sessions.lock(cl.ID)
+			if cl.IsTakenOver() || cl.IsDropped() {
+				unlock()
+				return nil
+			}
 			isNew := s.Topics.Subscribe(cl.ID, sub) // [MQTT-3.8.4-3]
 			if isNew {
 				atomic.AddInt64(&s.Info.Subscriptions, 1)
 			}
 			cl.State.Subscriptions.Add(sub.Filter, sub) // [MQTT-3.2.2-10]
+			unlock()
 
 			if sub.Qos > s.Options.Capabilities.MaximumQos {
 				sub.Qos = s.Options.Capabilities.MaximumQos // [MQTT-3.2.2-9]
@@ -1493,6 +1501,12 @@ func (s *Server) processUnsubscribe(cl *Client, pk packets.Packet) error {
 	}
 
 	pk = s.hooks.OnUnsubscribe(cl, pk)
+	// Under the session lock, the session cannot change hands between the check and the changes to Topics.
+	unlock := s.sessions.lock(cl.ID)
+	if cl.IsTakenOver() || cl.IsDropped() {
+		unlock()
+		return nil
+	}
 	reasonCodes := make([]byte, len(pk.Filters))
 	for i, sub := range pk.Filters { // [MQTT-3.10.4-6] [MQTT-3.11.3-1]
 		if code != packets.CodeSuccess {
@@ -1509,6 +1523,7 @@ func (s *Server) processUnsubscribe(cl *Client, pk packets.Packet) error {
 
 		cl.State.Subscriptions.Delete(sub.Filter) // [MQTT-3.10.4-2] [MQTT-3.10.4-2] ~[MQTT-3.10.4-3]
 	}
+	unlock()
 
 	ack := packets.Packet{ // [MQTT-3.10.4-4]
 		FixedHeader: packets.FixedHeader{

@@ -4112,3 +4112,48 @@ func TestLateSubscriptionChangesFromAFormerHolder(t *testing.T) {
 	require.NoError(t, s.processSubscribe(old, packets.Packet{FixedHeader: packets.FixedHeader{Type: packets.Subscribe}, PacketID: 4, Filters: packets.Subscriptions{{Filter: "d/e", Qos: 1}}}))
 	require.Empty(t, s.Topics.Subscribers("d/e").Subscriptions)
 }
+
+// takeOverHook lets a new connection take the session over while the old one is inside a SUBSCRIBE or UNSUBSCRIBE.
+type takeOverHook struct {
+	HookBase
+	takeOver func()
+}
+
+func (h *takeOverHook) ID() string { return "take-over" }
+
+func (h *takeOverHook) Provides(b byte) bool { return b == OnSubscribe || b == OnUnsubscribe }
+
+func (h *takeOverHook) OnSubscribe(_ *Client, pk packets.Packet) packets.Packet {
+	h.takeOver()
+	return pk
+}
+
+func (h *takeOverHook) OnUnsubscribe(_ *Client, pk packets.Packet) packets.Packet {
+	h.takeOver()
+	return pk
+}
+
+// A connection that is taken over in the middle of a SUBSCRIBE or UNSUBSCRIBE changes nothing in Topics after it,
+// where its successor holds the same client id.
+func TestSubscriptionChangesOvertakenByATakeover(t *testing.T) {
+	for _, clean := range []bool{true, false} {
+		s := newServer()
+		old, cl := sessionTestClient("mochi"), sessionTestClient("mochi")
+		sub := packets.Subscription{Filter: "a/b/c", Qos: 1}
+		connect := packets.Packet{Connect: packets.ConnectParams{ClientIdentifier: "mochi", Clean: clean}}
+		takeOver := func() {
+			s.takeOver(connect, cl)
+			cl.State.Subscriptions.Add(sub.Filter, sub)
+			s.Topics.Subscribe(cl.ID, sub)
+		}
+		require.NoError(t, s.AddHook(&takeOverHook{takeOver: takeOver}, nil))
+
+		s.Clients.Add(old)
+		require.NoError(t, s.processUnsubscribe(old, packets.Packet{FixedHeader: packets.FixedHeader{Type: packets.Unsubscribe}, PacketID: 3, Filters: packets.Subscriptions{sub}}))
+		require.NotEmpty(t, s.Topics.Subscribers("a/b/c").Subscriptions)
+
+		old, cl = cl, sessionTestClient("mochi")
+		require.NoError(t, s.processSubscribe(old, packets.Packet{FixedHeader: packets.FixedHeader{Type: packets.Subscribe}, PacketID: 4, Filters: packets.Subscriptions{{Filter: "d/e", Qos: 1}}}))
+		require.Empty(t, s.Topics.Subscribers("d/e").Subscriptions)
+	}
+}
